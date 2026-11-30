@@ -9,6 +9,7 @@ const ADMIN_ROUTES = [
   '/fund',
   '/bookmark',
   '/anniversary',
+  '/pane',
 ];
 
 export async function proxy(request: NextRequest) {

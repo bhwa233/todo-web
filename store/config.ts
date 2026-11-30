@@ -67,7 +67,7 @@ const useConfigStore = create<SettingStore>()(
                     const role = await validateEditCode(code)
                     if (role !== 'none') {
                         set((state) => {
-                            state.config.codeConfig.editCode = code
+                            state.config.codeConfig.editCode = ''
                             state.role = role
                         })
                     } else {
@@ -116,8 +116,11 @@ const useConfigStore = create<SettingStore>()(
             {
                 name: 'configStore',
                 storage: createJSONStorage(() => localStorage),
+                // Old installations persisted the login password. Replace that value during hydration.
+                version: 1,
+                migrate: () => ({ config: defaultConfig }),
                 partialize: state => {
-                    return { config: state.config }
+                    return { config: { ...state.config, codeConfig: defaultConfig.codeConfig } }
                 }
             },
         ),

@@ -19,6 +19,10 @@ export default function RootLayout({
 }) {
   return (
     <html suppressHydrationWarning>
+      <head>
+        {/* eslint-disable-next-line @next/next/no-css-tags -- The same public stylesheet is used by the CSP-isolated Pane document. */}
+        <link rel="stylesheet" href="/own-theme.css" />
+      </head>
       <body>
         <SidebarProvider>
           <AppRouterCacheProvider options={{ enableCssLayer: true }}>

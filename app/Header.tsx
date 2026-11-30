@@ -62,6 +62,12 @@ export default function Header() {
                   return (
                     <Link
                       href={app.url}
+                      prefetch={app.url === '/pane' ? false : undefined}
+                      onClick={app.url === '/pane' ? (event) => {
+                        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        window.location.assign(app.url);
+                      } : undefined}
                       key={app.name}
                       className={cn(
                         "flex flex-col items-center justify-center rounded-md border p-2 hover:bg-accent",
