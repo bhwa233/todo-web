@@ -1,5 +1,8 @@
-import { createDecipheriv, pbkdf2 } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createDecipheriv } from 'node:crypto';
+/* eslint-disable import/extensions -- Noble exports these subpaths with the .js suffix. */
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+/* eslint-enable import/extensions */
 import { sessionRole, SESSION_COOKIE, verifyAccessCode } from '@/lib/auth-session';
 import type { NextRequest } from 'next/server';
 
@@ -14,7 +17,6 @@ const routes: Record<string, RegExp> = {
 };
 
 type Params = { params: Promise<{ path: string[] }> };
-const derive = promisify(pbkdf2);
 
 async function unlock(binding: Fetcher) {
   const upstream = await binding.fetch('https://pane-sync.internal/v1/key');
@@ -31,7 +33,8 @@ async function unlock(binding: Fetcher) {
 
   const salt = Buffer.from(wrapped.salt, 'base64');
   const packed = Buffer.from(wrapped.cipher, 'base64');
-  const key = await derive(password, salt, wrapped.iterations, 32, 'sha256');
+  // Workers caps native PBKDF2 at 100,000 rounds. Existing Pane wrappers use at least 600,000.
+  const key = pbkdf2(sha256, password, salt, { c: wrapped.iterations, dkLen: 32 });
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, packed.subarray(0, 12));
     decipher.setAAD(Buffer.from([space, 'key', wrapped.keyId].join('\0')));
@@ -62,7 +65,14 @@ async function handle(request: NextRequest, context: Params) {
   const cloudflare = await import('cloudflare:workers');
   const binding = (cloudflare.env as unknown as { PANE_SYNC?: Fetcher }).PANE_SYNC;
   if (!binding) return Response.json({ error: 'Pane 同步服务未配置' }, { status: 503, headers });
-  if (path === 'unlock') return unlock(binding);
+  if (path === 'unlock') {
+    try {
+      return await unlock(binding);
+    } catch (error) {
+      console.error('Pane unlock failed', error instanceof Error ? error.name : 'UnknownError');
+      return Response.json({ error: '暂时无法解锁 Pane 同步数据' }, { status: 500, headers });
+    }
+  }
 
   let body: string | undefined;
   if (request.method === 'PUT') {

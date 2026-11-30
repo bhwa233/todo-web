@@ -42,18 +42,30 @@ async function api(path, options) {
       location.replace('/login');
       throw new DOMException('Session expired', 'AbortError');
     }
-    const body = await response.json();
+    let body;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // An infrastructure error can return an empty or non-JSON response.
+    }
     const message = {
       space_not_initialized: '请先在「设备与密钥」中配对第一台 Pane 设备。',
       pane_key_rewrap_required: 'own 密码已更改。请在「设备与密钥」中更新同步密钥。',
-    }[body.error] ?? body.error;
+    }[body?.error] ?? body?.error;
     throw new Error(message || `请求失败 (HTTP ${response.status})`);
   }
   return response;
 }
 
 async function read(path, options) {
-  return (await api(path, options)).json();
+  const response = await api(path, options);
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new Error(`Pane 接口返回了无效数据 (HTTP ${response.status})`);
+  }
 }
 
 function clearPreview() {
