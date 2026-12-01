@@ -15,6 +15,7 @@ const document = `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>Pane</title>
+    <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="stylesheet" href="/own-theme.css">
     <link rel="stylesheet" href="/pane-assets/pane.css">
     <script src="/pane-assets/theme.js"></script>
@@ -47,6 +48,7 @@ const document = `<!doctype html>
           <a href="/pane/clipboard" id="clipboard">剪贴板</a>
         </nav>
         <div class="controls">
+          <button id="refresh" type="button" class="button button-outline" title="刷新当前内容">${icon('refresh')}刷新</button>
           <button id="manage" type="button" class="button button-outline">${icon('settings')}设备与密钥</button>
         </div>
       </div>
