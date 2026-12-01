@@ -18,7 +18,7 @@
     },
     { "binding": "PANE_SYNC", "service": "pane-sync", "entrypoint": "PaneSyncSite" },
   ],
-  "vars": { "APP_ENV": "preview" },
+  "vars": { "APP_ENV": "preview", "PANE_SYNC_ENDPOINT": "https://pane-sync.404174262.workers.dev" },
   "observability": { "enabled": true },
   "env": {
     "production": {
@@ -31,7 +31,7 @@
         },
         { "binding": "PANE_SYNC", "service": "pane-sync-production", "entrypoint": "PaneSyncSite" },
       ],
-      "vars": { "APP_ENV": "production" },
+      "vars": { "APP_ENV": "production", "PANE_SYNC_ENDPOINT": "https://pane-sync-production.404174262.workers.dev" },
       "routes": [{ "pattern": "own.bhwa233.com", "custom_domain": true }],
     },
   },

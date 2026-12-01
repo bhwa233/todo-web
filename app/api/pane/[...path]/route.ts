@@ -120,12 +120,16 @@ async function rewrap(request: NextRequest, binding: Fetcher) {
 
 async function handleKeyOperation(request: NextRequest, binding: Fetcher, path: string) {
   let pairing: { code: string; name: string } | undefined;
+  let endpoint: string | undefined;
   if (path === 'redeem') {
     let input: { code?: unknown; name?: unknown } | null;
     try { input = await request.json() as typeof input; }
     catch { return Response.json({ error: 'invalid_request' }, { status: 400, headers }); }
     if (typeof input?.code !== 'string' || typeof input?.name !== 'string' || !input.name.trim())
       return Response.json({ error: 'invalid_request' }, { status: 400, headers });
+    // Pane uploads to the sync Worker's public address. Check it before the code is consumed.
+    endpoint = process.env.PANE_SYNC_ENDPOINT;
+    if (!endpoint) return Response.json({ error: 'Pane 同步服务未配置' }, { status: 503, headers });
     pairing = { code: input.code, name: input.name };
   }
 
@@ -154,7 +158,7 @@ async function handleKeyOperation(request: NextRequest, binding: Fetcher, path: 
     const redeemed = await syncPost(binding, 'pairing/redeem', { ...pairing, expectedCipher: envelope.wrapped.cipher });
     if (!redeemed.ok) return forward(redeemed);
     const { id, token } = await redeemed.json<{ id: string; token: string }>();
-    return Response.json({ ...content, id, token }, { headers });
+    return Response.json({ ...content, id, token, endpoint }, { headers });
   }
   if (path === 'pairing') return forward(await syncPost(binding, 'pairing'));
   return Response.json(content, { headers });
