@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 /* eslint-enable import/extensions */
-import { sessionRole, SESSION_COOKIE, verifyAccessCode } from '@/lib/auth-session';
+import { sessionRole, SESSION_COOKIE } from '@/lib/auth-session';
 import type { NextRequest } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -62,23 +62,58 @@ function unwrap({ space, wrapped }: KeyEnvelope, password: string) {
   }
 }
 
-async function initializeSpace(binding: Fetcher, password: string) {
-  const space = 'pane';
-  const keyId = randomUUID();
-  const iterations = 600_000;
+function wrap(space: string, keyId: string, contentKey: Buffer, password: string, iterations: number) {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
   const key = pbkdf2(sha256, password, salt, { c: iterations, dkLen: 32 });
-  const contentKey = randomBytes(32);
   try {
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from([space, 'key', keyId].join('\0')));
     const packed = Buffer.concat([iv, cipher.update(contentKey), cipher.final(), cipher.getAuthTag()]);
-    return await syncPost(binding, 'key', { wrapped: {
+    return {
       format: 1, keyId, iterations, salt: salt.toString('base64'), cipher: packed.toString('base64'),
-    } });
+    };
   } finally {
     key.fill(0);
+  }
+}
+
+async function initializeSpace(binding: Fetcher, password: string) {
+  const contentKey = randomBytes(32);
+  try {
+    const wrapped = wrap('pane', randomUUID(), contentKey, password, 600_000);
+    return await syncPost(binding, 'key', { wrapped });
+  } finally {
+    contentKey.fill(0);
+  }
+}
+
+async function rewrap(request: NextRequest, binding: Fetcher) {
+  let input: { key?: unknown; previousCipher?: unknown } | null;
+  try { input = await request.json() as typeof input; }
+  catch { return Response.json({ error: '请求格式无效' }, { status: 400, headers }); }
+  // A 32-byte AES key has a fixed, padded Base64 representation.
+  if (typeof input?.key !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(input.key)
+      || typeof input.previousCipher !== 'string')
+    return Response.json({ error: '请求格式无效' }, { status: 400, headers });
+  const password = process.env.EDIT_CODE;
+  if (!password) return Response.json({ error: '无法读取 Pane 同步密钥' }, { status: 503, headers });
+  const url = 'https://pane-sync.internal/v1/key';
+  const upstream = await binding.fetch(url);
+  if (!upstream.ok) return forward(upstream);
+  const { space, wrapped: previous } = await upstream.json<KeyEnvelope>();
+  if (previous.cipher !== input.previousCipher)
+    return Response.json({ error: 'key_changed' }, { status: 409, headers });
+
+  const contentKey = Buffer.from(input.key, 'base64');
+  try {
+    const wrapped = wrap(space, previous.keyId, contentKey, password, previous.iterations);
+    return forward(await binding.fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previous, wrapped }),
+    }));
+  } finally {
     contentKey.fill(0);
   }
 }
@@ -141,29 +176,20 @@ async function handle(request: NextRequest, context: Params) {
   const cloudflare = await import('cloudflare:workers');
   const binding = (cloudflare.env as unknown as { PANE_SYNC?: Fetcher }).PANE_SYNC;
   if (!binding) return Response.json({ error: 'Pane 同步服务未配置' }, { status: 503, headers });
-  if (path === 'unlock' || path === 'pairing' || redeem) {
+  if (path === 'unlock' || path === 'pairing' || redeem || request.method === 'PUT') {
     try {
+      if (request.method === 'PUT') return await rewrap(request, binding);
       return await handleKeyOperation(request, binding, path);
     } catch (error) {
       console.error('Pane key operation failed', path, error instanceof Error ? error.name : 'UnknownError');
-      return Response.json({ error: path === 'unlock' ? '暂时无法解锁 Pane 同步数据' : '暂时无法配对 Pane 设备' }, { status: 500, headers });
+      const messages: Record<string, string> = { key: '暂时无法更新 Pane 同步密钥', unlock: '暂时无法解锁 Pane 同步数据' };
+      const message = messages[path] ?? '暂时无法配对 Pane 设备';
+      return Response.json({ error: message }, { status: 500, headers });
     }
-  }
-
-  let body: string | undefined;
-  if (request.method === 'PUT') {
-    let input: { password?: unknown; previous?: unknown; wrapped?: unknown } | null;
-    try { input = await request.json() as typeof input; }
-    catch { return Response.json({ error: '请求格式无效' }, { status: 400, headers }); }
-    if (typeof input?.password !== 'string' || verifyAccessCode(input.password) !== 'admin')
-      return Response.json({ error: '当前 own 管理员密码不正确' }, { status: 403, headers });
-    body = JSON.stringify({ previous: input.previous, wrapped: input.wrapped });
   }
 
   const upstream = await binding.fetch(`https://pane-sync.internal/v1/${path}${request.nextUrl.search}`, {
     method: request.method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body,
   });
   return forward(upstream);
 }

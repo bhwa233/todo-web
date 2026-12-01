@@ -1,4 +1,4 @@
-import { decrypt, decryptJson, importContentKey, rewrap } from './crypto.mjs';
+import { decrypt, decryptJson, importContentKey, recoverContentKey } from './crypto.mjs';
 
 const byId = id => document.getElementById(id);
 const content = byId('content');
@@ -51,7 +51,8 @@ async function api(path, options) {
     }
     const message = {
       space_not_initialized: '请先在「设备与密钥」中配对第一台 Pane 设备。',
-      pane_key_rewrap_required: 'own 密码已更改。请在「设备与密钥」中更新同步密钥。',
+      pane_key_rewrap_required: '当前管理员密码无法解开同步密钥。请在「设备与密钥」中打开「同步密钥恢复」。',
+      key_changed: '同步密钥已被更新。请刷新网页后重试。',
     }[body?.error] ?? body?.error;
     throw new Error(message || `请求失败 (HTTP ${response.status})`);
   }
@@ -300,7 +301,6 @@ addEventListener('focus', async () => {
 byId('manage').addEventListener('click', () => management.showModal());
 management.addEventListener('close', () => {
   byId('previous').value = '';
-  byId('current').value = '';
   byId('pairing').replaceChildren();
   deviceStatus.textContent = '';
 });
@@ -314,13 +314,20 @@ byId('logout').addEventListener('click', async () => {
   } catch (error) { problem(error); }
 });
 
-byId('pair').addEventListener('click', async () => {
+byId('pair').addEventListener('click', async event => {
+  const trigger = event.currentTarget;
+  const pairing = byId('pairing');
+  trigger.disabled = true;
+  pairing.replaceChildren();
+  deviceStatus.textContent = '正在生成配对码…';
   try {
     const { code, expiresAt } = await read('pairing', { method: 'POST' });
     if (!management.open) return;
     const codeNode = node('code', code);
-    byId('pairing').replaceChildren(codeNode, node('small', ' 到期时间 ' + formatter.format(expiresAt)), copy(code));
+    pairing.replaceChildren(codeNode, node('small', ' 到期时间 ' + formatter.format(expiresAt)), copy(code));
+    deviceStatus.textContent = '';
   } catch (error) { problem(error); }
+  finally { trigger.disabled = false; }
 });
 
 async function devices() {
@@ -347,22 +354,20 @@ byId('devices').addEventListener('click', devices);
 byId('rewrap').addEventListener('submit', async event => {
   event.preventDefault();
   const previous = byId('previous').value;
-  const password = byId('current').value;
   byId('previous').value = '';
-  byId('current').value = '';
   const submit = event.submitter;
   submit.disabled = true;
   try {
     const { space, wrapped } = await read('key');
-    const updated = await rewrap(space, wrapped, previous, password);
+    const key = await recoverContentKey(space, wrapped, previous);
     await api('key', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ previous: wrapped, wrapped: updated, password }),
+      body: JSON.stringify({ previousCipher: wrapped.cipher, key }),
     });
-    announce('同步密钥已更新');
+    announce('同步密钥已更新，可以生成配对码。');
     await show();
   } catch (error) {
-    if (error.name === 'OperationError') announce('旧密码无法解开同步密钥。');
+    if (error.name === 'OperationError') announce('输入的原密码无法解开同步密钥。请核对上次加密密钥时使用的密码。');
     else problem(error);
   } finally { submit.disabled = false; }
 });

@@ -8,7 +8,7 @@ const iterations = 600_000;
 async function passwordKey(password, salt, rounds) {
   const input = await crypto.subtle.importKey('raw', utf8.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds },
-    input, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    input, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
 }
 
 function open(key, bytes, additionalData) {
@@ -32,19 +32,10 @@ export async function importContentKey({ space, keyId, key: encoded }) {
   } finally { raw.fill(0); }
 }
 
-export async function rewrap(space, wrapped, previous, password) {
+export async function recoverContentKey(space, wrapped, previous) {
   const raw = await unwrap(space, wrapped, previous);
   try {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await passwordKey(password, salt, iterations);
-    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
-      name: 'AES-GCM', iv, additionalData: aad(space, 'key', wrapped.keyId), tagLength: 128,
-    }, key, raw));
-    const cipher = new Uint8Array(iv.length + ciphertext.length);
-    cipher.set(iv);
-    cipher.set(ciphertext, iv.length);
-    return { format: 1, keyId: wrapped.keyId, iterations, salt: encode(salt), cipher: encode(cipher) };
+    return encode(raw);
   } finally { raw.fill(0); }
 }
 

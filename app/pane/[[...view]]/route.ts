@@ -67,13 +67,11 @@ const document = `<!doctype html>
         <p id="device-status" role="status"></p>
         <ul id="device-list"></ul>
         <details>
-          <summary>own 改密后更新同步密钥</summary>
+          <summary>同步密钥恢复</summary>
           <form id="rewrap">
-            <label for="previous">旧密码</label>
+            <label for="previous">上次加密同步密钥时使用的密码</label>
             <input type="password" id="previous" autocomplete="off" required>
-            <label for="current">当前密码</label>
-            <input type="password" id="current" autocomplete="current-password" required>
-            <button type="submit" class="button button-primary">更新包装密钥</button>
+            <button type="submit" class="button button-primary">更新同步密钥</button>
           </form>
         </details>
       </div>
