@@ -18,6 +18,7 @@ interface HackerNewsItem {
     title: string;
     url?: string;
     score?: number;
+    by?: string;
     time: number;
     descendants?: number; // 评论数
 }
@@ -78,6 +79,8 @@ function parseStories(html: string): HackerNewsItem[] {
                 story.title = text.trim();
                 if (href !== `item?id=${story.id}`) story.url = new URL(href, 'https://news.ycombinator.com/').href;
                 inTitle = false;
+            } else if (tag === 'a' && href?.startsWith('user?id=')) {
+                story.by = text;
             } else if (tag === 'span' && inScore) {
                 story.score = parseInt(text, 10);
                 inScore = false;

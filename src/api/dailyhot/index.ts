@@ -89,7 +89,7 @@ export interface AiNewsResponse {
 // 通用获取API函数
 const fetchFrom60sApi = async (endpoint: string) => {
   try {
-    const response = await axios.get(`https://60s.viki.moe/v2/${endpoint}`);
+    const response = await axios.get(`https://60s.bhwa233.com/v2/${endpoint}`);
     return response.data;
   } catch (error) {
     console.error(`获取${endpoint}数据失败:`, error);

@@ -82,4 +82,10 @@ export const news = [
     label: 'AI资讯',
     name: 'ai-news',
   },
+  { label: '抖音热搜', name: 'douyin' },
+  { label: '实时汇率', name: 'exchange-rate' },
+  { label: '今日金价', name: 'gold-price' },
+  { label: '摸鱼日报', name: 'moyu' },
 ];
+
+export const api60s = 'https://60s.bhwa233.com/v2';
