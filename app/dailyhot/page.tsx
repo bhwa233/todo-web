@@ -1,4 +1,6 @@
-import React from 'react';
+import { Suspense } from 'react';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import DailyHotCard from './DailyHotCard';
 import MaoyanMovieCard from './MaoyanMovieCard';
 import BoxOfficeMojoWeekendCard from './BoxOfficeMojoWeekendCard';
@@ -90,20 +92,6 @@ const getHotListByType = async (type: string) => {
   else if (type === 'zhihu') {
     return getZhihuTopics();
   }
-  // 处理猫眼电影、北美周末票房 - 返回一个空的数据结构，因为实际数据由专用卡片组件获取
-  else if (type === 'maoyan-movie' || type === 'boxoffice-weekend') {
-    return {
-      code: 200,
-      message: '获取数据成功',
-      name: type,
-      title: type === 'maoyan-movie' ? '猫眼电影' : '北美周末票房',
-      subtitle: type === 'maoyan-movie' ? '实时票房' : 'Box Office Mojo 北美周末票房',
-      from: type,
-      total: 0,
-      updateTime: Date.now().toString(),
-      data: [],
-    };
-  }
   // 处理每日新闻
   else if (type === 'daily-news') {
     return getDailyNews();
@@ -118,91 +106,56 @@ const getHotListByType = async (type: string) => {
   }
 };
 
-const DailyHot = async () => {
-  // 使用 Promise.allSettled 确保即使某些请求失败，其他请求仍能成功
-  const results = await Promise.allSettled(
-    news.map(async (item) => {
-      try {
-        const res = await getHotListByType(item.name);
-        return {
-          ...item,
-          subtitle: res?.subtitle ?? '',
-          updateTime: res?.updateTime ?? Date.now().toString(),
-          children: res?.data ?? [],
-        };
-      } catch (error) {
-        console.error(`获取 ${item.label}(${item.name}) 数据失败:`, error);
-        // 返回一个默认结构，确保页面能继续渲染
-        return {
-          ...item,
-          subtitle: '获取数据失败',
-          updateTime: Date.now().toString(),
-          children: [],
-        };
-      }
-    }),
-  );
+async function HotList(item: (typeof news)[number]) {
+  if (item.name === 'maoyan-movie') return <MaoyanMovieCard {...item} />;
+  if (item.name === 'boxoffice-weekend') return <BoxOfficeMojoWeekendCard {...item} />;
+  if (item.name === 'hackernews') return <HackerNewsCard {...item} />;
 
-  // 过滤成功的请求，或者包含失败的请求但有默认值
-  const hotLists: HotType[] = results.map((result, index) => {
-    if (result.status === 'fulfilled') {
-      return result.value;
-    } else {
-      // 如果请求失败，返回一个默认结构
-      const item = news[index];
-      console.error(
-        `获取 ${item.label}(${item.name}) 数据失败:`,
-        result.reason,
-      );
-      return {
-        ...item,
-        subtitle: '获取数据失败',
-        updateTime: Date.now().toString(),
-        children: [],
-      };
-    }
+  const res = await getHotListByType(item.name).catch((error) => {
+    console.error(`获取 ${item.label}(${item.name}) 数据失败:`, error);
+    return undefined;
   });
 
   return (
+    <DailyHotCard
+      data={{
+        ...item,
+        subtitle: res?.subtitle ?? '',
+        updateTime: res?.updateTime ?? Date.now().toString(),
+        children: res?.data ?? [],
+      }}
+    />
+  );
+}
+
+function HotListSkeleton({ label }: { label: string }) {
+  return (
+    <Card aria-busy="true" className="w-full max-w-2xl bg-zinc-900 text-white">
+      <div className="p-2 border-b border-zinc-800 font-bold">{label}</div>
+      <div className="h-[410px] flex flex-col justify-around px-2">
+        {Array.from({ length: 10 }, (_, i) => (
+          <Skeleton key={i} className="h-4 w-full bg-zinc-800" />
+        ))}
+      </div>
+      <div className="p-2 border-t border-zinc-800">
+        <Skeleton className="ml-auto h-5 w-28 bg-zinc-800" />
+      </div>
+    </Card>
+  );
+}
+
+export default function DailyHot() {
+  return (
     <div className="m-6">
       <div className="grid md:grid-cols-3 gap-6">
-        {hotLists.map((item) => {
-          // 对于猫眼电影，使用特殊的卡片组件
-          if (item.name === 'maoyan-movie') {
-            return (
-              <div className="w-full overflow-auto" key={item.name}>
-                <MaoyanMovieCard label={item.label} name={item.name} />
-              </div>
-            );
-          }
-
-          // 对于北美周末票房，使用专用的卡片组件
-          if (item.name === 'boxoffice-weekend') {
-            return (
-              <div className="w-full overflow-auto" key={item.name}>
-                <BoxOfficeMojoWeekendCard label={item.label} name={item.name} />
-              </div>
-            );
-          }
-
-          // 对于 Hacker News，使用专用的卡片组件
-          if (item.name === 'hackernews') {
-            return (
-              <div className="w-full overflow-auto" key={item.name}>
-                <HackerNewsCard label={item.label} name={item.name} />
-              </div>
-            );
-          }
-
-          // 其他类型的热点使用默认卡片
-          return (
-            <div className="w-full overflow-auto" key={item.name}>
-              <DailyHotCard data={item} />
-            </div>
-          );
-        })}
+        {news.map((item) => (
+          <div className="w-full overflow-auto" key={item.name}>
+            <Suspense fallback={<HotListSkeleton label={item.label} />}>
+              <HotList {...item} />
+            </Suspense>
+          </div>
+        ))}
       </div>
     </div>
   );
-};
-export default DailyHot;
+}
