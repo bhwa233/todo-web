@@ -206,15 +206,16 @@ export async function spiderCommand(
     return prisma.post.count({ where: { status: UploadStatus.PENDING } });
   if (operation === 'uploadedMedia') {
     const { postId } = z.object({ postId: z.string().min(1) }).parse(input);
-    return prisma.media.findMany({
-      where: {
-        postId,
-        deletedAt: null,
-        status: UploadStatus.UPLOADED,
-        galleryMediaUrl: { not: null },
-      },
-      select: { originMediaUrl: true, galleryMediaUrl: true },
-    });
+    // D1 otherwise prefers the status index, scanning nearly every upload.
+    const { results } = await db
+      .prepare(
+        `SELECT originMediaUrl, galleryMediaUrl FROM Media INDEXED BY Media_postId_idx
+         WHERE postId=? AND deletedAt IS NULL AND status='UPLOADED'
+           AND galleryMediaUrl IS NOT NULL`,
+      )
+      .bind(postId)
+      .all<{ originMediaUrl: string | null; galleryMediaUrl: string }>();
+    return results;
   }
   if (operation === 'saveMedia') {
     const rows = z.array(mediaSchema).max(100).parse(input);

@@ -310,6 +310,25 @@ describe.skipIf(!serviceUrl)('D1 data service invariants', () => {
       callDataService('spider/saveMedia', [media]),
     ]);
     expect(await prisma.media.count({ where: { postId: post.id } })).toBe(1);
+    const uploaded = { ...media, status: 'UPLOADED' as const };
+    await prisma.media.createMany({
+      data: [
+        { ...uploaded, deletedAt: new Date() },
+        { ...uploaded, status: 'PENDING' },
+        { ...uploaded, galleryMediaUrl: null },
+      ],
+    });
+    await expect(
+      callDataService('spider/uploadedMedia', { postId: post.id }),
+    ).resolves.toEqual([
+      {
+        originMediaUrl: media.originMediaUrl,
+        galleryMediaUrl: media.galleryMediaUrl,
+      },
+    ]);
+    await expect(
+      callDataService('spider/uploadedMedia', { postId: crypto.randomUUID() }),
+    ).resolves.toEqual([]);
     const completion = {
       id: post.id,
       claimedAt: claimed.updateTime,
