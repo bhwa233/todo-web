@@ -14,6 +14,7 @@ interface Props {
     children: IData[];
     error?: string;
     source?: string;
+    archiveDate?: string;
   };
 }
 const DailyHotCard = ({ data }: Props) => {
@@ -33,6 +34,16 @@ const DailyHotCard = ({ data }: Props) => {
             }}
           />
           <span className="font-bold ">{data.label}</span>
+          {data.archiveDate && (
+            <a
+              className="ml-auto text-xs text-zinc-400 hover:underline"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://github.com/data-x-api/hot-search-archive"
+            >
+              {data.archiveDate} 存档 · DataXAPI
+            </a>
+          )}
         </div>
       </div>
       {data.error ? (

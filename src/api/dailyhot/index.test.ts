@@ -109,3 +109,19 @@ it('reads NGA replies and does not cache a failed response as a list', async () 
     { title: '标题', url: 'https://bbs.nga.cn/read.php?tid=42', hot: 20 },
   ]);
 });
+
+it('labels the previous Beijing day when all live Bili sources fail', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T18:00:00Z'));
+  get
+    .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({
+      data: '2026-12-30,old,1,10,10:00,11:00,1,6\n2026-12-31,"A,B",1,15,10:00,11:00,1,6',
+    });
+  const feed = await getHotLists('bilibili');
+  expect(feed.archiveDate).toBe('2026-12-31');
+  expect(feed.updateTime).toBeUndefined();
+  expect(feed.data.map((item) => item.title)).toEqual(['A,B']);
+});

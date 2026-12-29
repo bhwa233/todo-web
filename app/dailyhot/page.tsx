@@ -129,6 +129,7 @@ async function HotList(item: (typeof news)[number]) {
       data={{
         ...item,
         updateTime: result.updateTime,
+        archiveDate: 'archiveDate' in result ? result.archiveDate : undefined,
         children: result.data,
         error: 'error' in result ? result.error : undefined,
       }}

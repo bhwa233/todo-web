@@ -22,6 +22,7 @@ export type IData = z.infer<typeof topic>;
 interface Feed {
   data: IData[];
   updateTime?: string | number;
+  archiveDate?: string;
 }
 
 function feed(items: unknown[], updateTime?: string | number): Feed {
@@ -42,18 +43,59 @@ async function getBili() {
       '60s B站热搜不可用，改用官方接口',
       error instanceof Error && error.message,
     );
-    const { data } = await axios.get(
-      'https://api.bilibili.com/x/web-interface/wbi/search/square?limit=50',
-      { timeout: 5000 },
-    );
-    const items: { keyword: string }[] = data.data.trending.list;
-    return feed(
-      items.map(({ keyword }) => ({
-        title: keyword,
-        url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(keyword)}`,
-      })),
-    );
   }
+
+  for (const endpoint of [
+    'https://api.bilibili.com/x/web-interface/wbi/search/square?limit=50',
+    'https://app.bilibili.com/x/v2/search/trending/ranking?limit=50',
+  ]) {
+    try {
+      const { data } = await axios.get(endpoint, { timeout: 3500 });
+      const items: { keyword: string; is_commercial?: string }[] =
+        data.data.trending?.list ?? data.data.list;
+      return feed(
+        items
+          .filter((item) => Number(item.is_commercial ?? 0) === 0)
+          .map((item) => biliTopic(item.keyword)),
+      );
+    } catch (error) {
+      console.warn(
+        'B站实时接口不可用',
+        error instanceof Error && error.message,
+      );
+    }
+  }
+
+  // Use only yesterday's dated snapshot, never present it as a live update.
+  const archiveDate = new Date(Date.now() - 16 * 3600000)
+    .toISOString()
+    .slice(0, 10);
+  const { data: csv } = await axios.get<string>(
+    `https://raw.githubusercontent.com/data-x-api/hot-search-archive/main/data/bilibili/${archiveDate.slice(0, 7)}.csv`,
+    { timeout: 5000, responseType: 'text' },
+  );
+  const items = csv
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith(archiveDate + ','))
+    .slice(0, 50)
+    .map((line) => {
+      // Only the topic column may contain commas or escaped quotes.
+      const keyword = line
+        .split(',')
+        .slice(1, -6)
+        .join(',')
+        .replace(/^"(.*)"$/, '$1')
+        .replaceAll('""', '"');
+      return biliTopic(keyword);
+    });
+  return { data: feed(items).data, archiveDate };
+}
+
+function biliTopic(title: string) {
+  return {
+    title,
+    url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(title)}`,
+  };
 }
 
 async function loadFeed(type: string): Promise<Feed> {
@@ -70,15 +112,14 @@ async function loadFeed(type: string): Promise<Feed> {
     }
     case 'weibo':
     case 'zhihu': {
-      const items =
-        await fetch60s<
-          {
-            title: string;
-            link: string;
-            hot_value?: number;
-            answer_cnt?: number;
-          }[]
-        >(type);
+      const items = await fetch60s<
+        {
+          title: string;
+          link: string;
+          hot_value?: number;
+          answer_cnt?: number;
+        }[]
+      >(type);
       return feed(
         items.map((item) => ({
           title: item.title,
