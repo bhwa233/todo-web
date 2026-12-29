@@ -92,6 +92,18 @@ describe.skipIf(!serviceUrl)('D1 data service invariants', () => {
           galleryMediaUrl: `https://example.com/${i}.jpg`,
         })),
       });
+      const summary = await callDataService('gallery/stats', {
+        producer: producer.id,
+        type: 'image',
+        tags: null,
+      });
+      expect(summary).toMatchObject({
+        total: 23,
+        stats: { uploaded: 0, pending: 0 },
+        producers: expect.arrayContaining([
+          expect.objectContaining({ id: producer.id, mediaCount: 23, postCount: 0 }),
+        ]),
+      });
       const input = {
         seed: 173,
         skip: 0,

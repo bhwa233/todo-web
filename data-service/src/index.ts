@@ -1,3 +1,4 @@
+import { galleryStats } from './galleryStats';
 /// <reference path="../worker-configuration.d.ts" />
 import { randomMediaPage } from './media';
 import { aiCommand, publishAi, consumeAi } from './ai';
@@ -124,6 +125,7 @@ async function handleRequest(
           'task/page',
           'ai/status',
           'gallery/mediaPage',
+          'gallery/stats',
         ].includes(operation) ||
         (operation.startsWith('spider/') &&
           spiderReads.has(operation.slice(7)));
@@ -133,6 +135,8 @@ async function handleRequest(
         return reply({
           result: await aiCommand(env, prisma, operation.slice(3), input),
         });
+      if (operation === 'gallery/stats')
+        return reply({ result: await galleryStats(env.DB, prisma, input) });
       if (operation === 'gallery/mediaPage')
         return reply({ result: await randomMediaPage(env.DB, prisma, input) });
       if (operation.startsWith('gallery/'))
