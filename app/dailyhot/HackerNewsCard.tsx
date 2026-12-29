@@ -1,7 +1,9 @@
+import { fetch60s } from '@/api/dailyhot';
 import { Parser } from 'htmlparser2';
 import Image from 'next/image';
 import React from 'react';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/zh-cn';
 import { Card } from '../../src/components/ui/card';
@@ -9,6 +11,7 @@ import { ScrollArea } from '../../src/components/ui/scroll-area';
 import Link from 'next/link';
 
 // 配置 dayjs
+dayjs.extend(utc);
 dayjs.extend(relativeTime);
 dayjs.locale('zh-cn');
 
@@ -99,6 +102,24 @@ function parseStories(html: string): HackerNewsItem[] {
 }
 
 async function getHackerNewsStories(): Promise<HackerNewsItem[]> {
+    try {
+        const items = await fetch60s<{
+            id: number;
+            title: string;
+            link: string;
+            score: number;
+            author: string;
+            created_at: number;
+        }[]>('hacker-news/top?limit=30');
+        if (Array.isArray(items) && items.length) {
+            return items.map(({ id, title, link, score, author, created_at }) => ({
+                id, title, score, by: author, time: Math.floor(created_at / 1000),
+                url: URL.canParse(link) && /^https?:\/\//i.test(link) ? link : undefined,
+            }));
+        }
+    } catch (error) {
+        console.warn('60s Hacker News 不可用，改用官网', error instanceof Error && error.message);
+    }
     try {
         const response = await fetch('https://news.ycombinator.com/', {
             next: { revalidate: 600 },
@@ -263,7 +284,7 @@ const HackerNewsCard = async ({ label, name }: HackerNewsCardProps) => {
             </ScrollArea>
             <div className="p-2 border-t border-zinc-800">
                 <p className="text-sm text-zinc-400 text-right">
-                    更新时间: {dayjs().format('M月D日 HH:mm')}
+                    抓取时间: {dayjs().utcOffset(8).format('M月D日 HH:mm')}
                 </p>
             </div>
         </Card>

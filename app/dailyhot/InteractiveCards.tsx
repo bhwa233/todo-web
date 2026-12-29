@@ -1,8 +1,9 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, useEffect, type ReactNode } from 'react';
 import { Card } from '@/components/ui/card';
-import { api60s } from './dailyhotConfig';
+import { api60s } from '@/api/dailyhot/base';
 
 type Entry = {
   title: string;
@@ -44,7 +45,8 @@ export function FeedTabs({
           }>,
       )
       .then(({ code, data, message }) => {
-        if (code !== 200 || !Array.isArray(data)) throw new Error(message);
+        if (code !== 200 || !Array.isArray(data) || !data.length)
+          throw new Error(message);
         setFeeds((prev) => ({ ...prev, [path]: data }));
       })
       .catch((reason) => {
@@ -80,7 +82,7 @@ export function FeedTabs({
       ) : (
         <Card className="w-full max-w-2xl bg-zinc-900 text-white">
           <div className="flex h-[41px] items-center gap-2 border-b border-zinc-800 p-2 font-bold">
-            <img
+            <Image
               src={hn ? '/logo/y18.svg' : '/logo/ithome.png'}
               width={24}
               height={24}

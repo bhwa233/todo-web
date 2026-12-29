@@ -3,7 +3,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Card } from '../../src/components/ui/card';
 import { ScrollArea } from '../../src/components/ui/scroll-area';
-import { formatTime } from './MaoyanMovieCard';
+import { formatTime } from './formatTime';
 
 const BOX_OFFICE_MOJO = 'https://www.boxofficemojo.com';
 const USER_AGENT =

@@ -5,108 +5,16 @@ import DailyHotCard from './DailyHotCard';
 import MaoyanMovieCard from './MaoyanMovieCard';
 import BoxOfficeMojoWeekendCard from './BoxOfficeMojoWeekendCard';
 import HackerNewsCard from './HackerNewsCard';
-import { api60s, news } from './dailyhotConfig';
+import { news } from './dailyhotConfig';
 import { FeedTabs, Rates } from './InteractiveCards';
 import { Coins, CalendarDays, ArrowRightLeft } from 'lucide-react';
-import {
-  IData,
-  IRootObject,
-  getHotLists as getOriginalHotLists,
-  getZhihuTopics,
-  getDailyNews,
-  getAiNews,
-} from '@/api/dailyhot';
+import { api60s } from '@/api/dailyhot/base';
+import { getHotLists } from '@/api/dailyhot';
 import axios from 'axios';
-
-export interface HotType {
-  label: string;
-  name: string;
-  show?: boolean;
-  subtitle?: string;
-  updateTime?: string;
-  children: IData[];
-  // 为猫眼电影卡添加额外信息
-  totalBoxOffice?: string;
-  showCount?: string;
-  viewCount?: string;
-}
-
-export interface IWeiboResponse {
-  code: number;
-  message: string;
-  data: Array<{
-    title: string;
-    hot_value: number;
-    link: string;
-  }>;
-}
-
-// 数据适配器：将新API返回的微博数据转换为当前应用期望的格式
-const adaptWeiboData = (weiboData: IWeiboResponse): IRootObject => {
-  const adaptedData: IData[] = weiboData.data.map((item) => ({
-    title: item.title,
-    desc: '', // 微博API未提供描述信息，使用空字符串
-    hot: item.hot_value,
-    url: item.link,
-  }));
-
-  return {
-    code: weiboData.code,
-    message: weiboData.message,
-    name: 'weibo',
-    title: '微博热搜',
-    subtitle: '实时微博热搜榜',
-    from: 'weibo',
-    total: adaptedData.length,
-    updateTime: Date.now().toString(),
-    data: adaptedData,
-  };
-};
 
 export const dynamic = 'force-dynamic';
 // 猫眼接口可能屏蔽海外 IP，优先部署到香港区域
 export const preferredRegion = 'hkg1';
-
-// 根据类型获取数据的函数
-const getHotListByType = async (type: string) => {
-  // 特殊处理微博热搜，使用新的API端点和适配器
-  if (type === 'weibo' || type === 'douyin') {
-    try {
-      const response = await axios.get(`${api60s}/${type}`);
-      const weiboData: IWeiboResponse = response.data;
-      return adaptWeiboData(weiboData);
-    } catch (error) {
-      console.error(`获取 ${type} 热搜数据失败:`, error);
-      return {
-        code: -1,
-        message: '获取数据失败',
-        name: 'weibo',
-        title: '微博热搜',
-        subtitle: '实时微博热搜榜',
-        from: 'weibo',
-        total: 0,
-        updateTime: Date.now().toString(),
-        data: [],
-      };
-    }
-  }
-  // 处理知乎话题
-  else if (type === 'zhihu') {
-    return getZhihuTopics();
-  }
-  // 处理每日新闻
-  else if (type === 'daily-news') {
-    return getDailyNews();
-  }
-  // 处理AI资讯
-  else if (type === 'ai-news') {
-    return getAiNews();
-  }
-  // 其他类型的热搜继续使用原来的API
-  else {
-    return getOriginalHotLists(type);
-  }
-};
 
 async function HotList(item: (typeof news)[number]) {
   if (item.name === 'maoyan-movie') return <MaoyanMovieCard {...item} />;
@@ -127,16 +35,16 @@ async function HotList(item: (typeof news)[number]) {
           ? Coins
           : CalendarDays;
     const result = await axios
-      .get(`${api60s}/${item.name}`)
-      .catch((error) => console.error(item.name, error));
-    const data = result?.data.data;
+      .get(`${api60s}/${item.name}`, { timeout: 6000 })
+      .catch((error) => console.error(item.name, error.message));
+    const data = result?.data?.code === 200 ? result.data.data : null;
     return (
       <Card className="w-full max-w-2xl bg-zinc-900 text-white">
         <div className="flex items-center gap-2 p-2 border-b border-zinc-800 font-bold">
           <Icon size={24} />
           {item.label}
         </div>
-        {!data ? (
+        {!data || (item.name === 'gold-price' && !data.metals?.length) ? (
           <p className="p-4 text-red-400">数据加载失败</p>
         ) : item.name === 'exchange-rate' ? (
           <Rates rates={data.rates} updated={data.updated} />
@@ -208,18 +116,21 @@ async function HotList(item: (typeof news)[number]) {
     );
   }
 
-  const res = await getHotListByType(item.name).catch((error) => {
-    console.error(`获取 ${item.label}(${item.name}) 数据失败:`, error);
-    return undefined;
+  const result = await getHotLists(item.name).catch((error: unknown) => {
+    console.error(item.name, error instanceof Error ? error.message : error);
+    return {
+      data: [],
+      updateTime: undefined,
+      error: '数据加载失败，请稍后重试',
+    };
   });
-
   return (
     <DailyHotCard
       data={{
         ...item,
-        subtitle: res?.subtitle ?? '',
-        updateTime: res?.updateTime ?? Date.now().toString(),
-        children: res?.data ?? [],
+        updateTime: result.updateTime,
+        children: result.data,
+        error: 'error' in result ? result.error : undefined,
       }}
     />
   );

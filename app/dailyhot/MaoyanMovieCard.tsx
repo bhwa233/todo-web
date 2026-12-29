@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import React from 'react';
-import dayjs from 'dayjs';
+import { fetch60s } from '@/api/dailyhot';
+import { formatTime } from './formatTime';
 import { Card } from '../../src/components/ui/card';
 import { ScrollArea } from '../../src/components/ui/scroll-area';
 
@@ -61,29 +62,14 @@ interface MaoyanMovieData {
   };
 }
 
-export const formatTime = (timestamp?: string | number) => {
-  if (!timestamp) return '';
-  const date = dayjs(timestamp);
-  const now = dayjs();
-
-  const diffInSeconds = now.diff(date, 'second');
-  const diffInMinutes = now.diff(date, 'minute');
-  const diffInHours = now.diff(date, 'hour');
-  if (diffInSeconds < 60) {
-    return "刚刚更新";
-  } else if (diffInMinutes < 60) {
-    const minutes = Math.floor(diffInMinutes);
-    return `${minutes}分钟前更新`;
-  } else if (diffInHours < 24) {
-    const hours = Math.floor(diffInHours);
-    return `${hours}小时前更新`;
-  } else {
-    return date.format('M月D日');
-  }
-};
-
 // 服务端获取猫眼电影数据
 async function getMaoyanMovieData(): Promise<MaoyanMovieData | null> {
+  try {
+    const data = await fetch60s<MaoyanMovieData['data']>('maoyan/realtime/movie');
+    if (Array.isArray(data.list) && data.list.length) return { data };
+  } catch (error) {
+    console.warn('60s 猫眼不可用，改用官方接口', error instanceof Error && error.message);
+  }
   try {
     const response = await fetch('https://piaofang.maoyan.com/dashboard-ajax/movie?orderType=0', {
       headers: {
@@ -129,7 +115,7 @@ async function getMaoyanMovieData(): Promise<MaoyanMovieData | null> {
 const MaoyanMovieCard = async ({ label, name }: { label: string; name: string }) => {
   const movieData = await getMaoyanMovieData();
 
-  if (!movieData || !movieData.data) {
+  if (!movieData || !movieData.data.list.length) {
     return (
       <Card className="w-full max-w-2xl bg-zinc-900 text-white">
         <div className="p-2 border-b border-zinc-800">
