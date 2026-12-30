@@ -36,6 +36,17 @@ const mediaSchema = z
   })
   .strict();
 
+// Keep claim selection inside each atomic write. A failed post must predate
+// this run, and transient video failures get a full day to cool down.
+export const nextWeiboPost = `SELECT id FROM Post INDEXED BY weibo_claim_queue
+  WHERE platform='WEIBO' AND deletedAt IS NULL AND status IN ('PENDING','FAILED')
+    AND (status='PENDING' OR spiderVideoFailure IS NOT 'too_large')
+    AND (status='PENDING' OR (updateTime<? AND
+      (spiderVideoFailure IS NOT 'temporary' OR updateTime<?)))
+  ORDER BY updateTime,id LIMIT 1`;
+const videoCutoff = (start: Date) =>
+  dateValue(new Date(start.getTime() - 86400000));
+
 export async function spiderCommand(
   db: D1Database,
   prisma: Database,
@@ -110,15 +121,13 @@ export async function spiderCommand(
       db
         .prepare(
           `INSERT INTO spider_post_claims (request_id,run_started_at,post_id,created_at)
-         SELECT ?,?,(SELECT id FROM Post WHERE platform='WEIBO' AND deletedAt IS NULL
-           AND (status='PENDING' OR (status='FAILED' AND updateTime<?))
-           ORDER BY updateTime ASC,id ASC LIMIT 1),?
+         SELECT ?,?,(${nextWeiboPost}),?
          ON CONFLICT(request_id) DO NOTHING`,
         )
-        .bind(requestId, started, started, now),
+        .bind(requestId, started, started, videoCutoff(runStartedAt), now),
       db
         .prepare(
-          `UPDATE Post SET status='PROCESSING', updateTime=?
+          `UPDATE Post SET status='PROCESSING', spiderVideoFailure=NULL, updateTime=?
          WHERE id=(SELECT post_id FROM spider_post_claims WHERE request_id=? AND run_started_at=?)
            AND deletedAt IS NULL AND (status='PENDING' OR (status='FAILED' AND updateTime<?))`,
         )
@@ -140,9 +149,13 @@ export async function spiderCommand(
     const { runStartedAt } = z.object({ runStartedAt: z.date() }).parse(input);
     const claimed = await db
       .prepare(
-        `UPDATE Post SET status='PROCESSING', updateTime=? WHERE id=(SELECT id FROM Post WHERE platform='WEIBO' AND deletedAt IS NULL AND (status='PENDING' OR (status='FAILED' AND updateTime<?)) ORDER BY updateTime ASC,id ASC LIMIT 1) RETURNING id`,
+        `UPDATE Post SET status='PROCESSING', spiderVideoFailure=NULL, updateTime=? WHERE id=(${nextWeiboPost}) RETURNING id`,
       )
-      .bind(dateValue(nextVersion()), dateValue(runStartedAt))
+      .bind(
+        dateValue(nextVersion()),
+        dateValue(runStartedAt),
+        videoCutoff(runStartedAt),
+      )
       .first<{ id: string }>();
     return claimed
       ? prisma.post.findUniqueOrThrow({ where: { id: claimed.id } })
@@ -155,30 +168,39 @@ export async function spiderCommand(
     return prisma.post.update({ where: { id }, data: { status } });
   }
   if (operation === 'finishPostClaim') {
-    const { id, status, claimedAt, finishedAt } = idSchema
+    const { id, status, claimedAt, finishedAt, videoFailure } = idSchema
       .extend({
         status: z.enum([UploadStatus.FAILED, UploadStatus.UPLOADED]),
+        videoFailure: z.enum(['too_large', 'temporary']).optional(),
         claimedAt: z.date(),
         finishedAt: z.date(),
       })
       .strict()
       .parse(input);
+    if (videoFailure && status !== 'FAILED')
+      throw new DataServiceError('CONFLICT', '仅失败任务可以记录视频错误。');
     if (finishedAt <= claimedAt)
       throw new DataServiceError('CONFLICT', '完成时间必须晚于领取版本。');
     const updated = await db
       .prepare(
-        `UPDATE Post SET status=?, updateTime=? WHERE id=? AND platform='WEIBO'
+        `UPDATE Post SET status=?, spiderVideoFailure=?, updateTime=? WHERE id=? AND platform='WEIBO'
          AND deletedAt IS NULL AND status='PROCESSING' AND updateTime=? RETURNING id`,
       )
-      .bind(status, dateValue(finishedAt), id, dateValue(claimedAt))
+      .bind(
+        status,
+        videoFailure ?? null,
+        dateValue(finishedAt),
+        id,
+        dateValue(claimedAt),
+      )
       .first<{ id: string }>();
     if (updated) return { applied: true };
     const replay = await db
       .prepare(
         `SELECT id FROM Post WHERE id=? AND platform='WEIBO' AND deletedAt IS NULL
-         AND status=? AND updateTime=?`,
+         AND status=? AND updateTime=? AND spiderVideoFailure IS ?`,
       )
-      .bind(id, status, dateValue(finishedAt))
+      .bind(id, status, dateValue(finishedAt), videoFailure ?? null)
       .first<{ id: string }>();
     if (replay) return { applied: true };
     throw new DataServiceError('CONFLICT', '帖子领取版本已变更。');

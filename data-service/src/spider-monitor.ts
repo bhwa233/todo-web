@@ -116,12 +116,8 @@ export async function spiderSnapshot(
   const results = await db.batch<Record<string, unknown>>([
     db.prepare(`SELECT type,COUNT(*) AS count FROM producer WHERE deletedAt IS NULL
       AND type IN ('WEIBO_PERSONAL','WEIBO_SUPER_TOPIC') GROUP BY type`),
-    db.prepare(
-      `SELECT status,COUNT(*) AS count FROM Post WHERE deletedAt IS NULL AND platform='WEIBO' GROUP BY status`,
-    ),
-    db.prepare(`SELECT COUNT(*) AS count FROM Media m JOIN Post p ON p.id=m.postId
-      WHERE m.deletedAt IS NULL AND p.deletedAt IS NULL AND p.platform='WEIBO'
-      AND m.status='UPLOADED' AND m.galleryMediaUrl IS NOT NULL`),
+    db.prepare('SELECT status,n AS count FROM _WeiboPosts WHERE n>0 ORDER BY status'),
+    db.prepare('SELECT n AS count FROM _WeiboMedia WHERE id=1'),
     db.prepare(`SELECT id,kind,status,started_at AS startedAt,updated_at AS updatedAt,completed_at AS completedAt,
       lease_expires_at AS leaseExpiresAt,credential_version AS credentialVersion,login_status AS loginStatus,
       summary_json AS summaryJson,error_code AS errorCode,github_run_id AS githubRunId,github_run_attempt AS githubRunAttempt
