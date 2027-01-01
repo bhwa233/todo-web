@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "todo-web-preview",
+  "main": "vinext/server/fetch-handler",
+  "compatibility_date": "2026-10-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+  },
+  "services": [
+    {
+      "binding": "TODO_DATA",
+      "service": "todo-data-service-preview",
+      "entrypoint": "TodoDataService",
+    },
+    { "binding": "PANE_SYNC", "service": "pane-sync", "entrypoint": "PaneSyncSite" },
+  ],
+  "vars": { "APP_ENV": "preview", "PANE_SYNC_ENDPOINT": "https://pane-sync.404174262.workers.dev" },
+  "observability": { "enabled": true },
+  "env": {
+    "production": {
+      "name": "todo-web",
+      "services": [
+        {
+          "binding": "TODO_DATA",
+          "service": "todo-data-service",
+          "entrypoint": "TodoDataService",
+        },
+        { "binding": "PANE_SYNC", "service": "pane-sync-production", "entrypoint": "PaneSyncSite" },
+      ],
+      "vars": { "APP_ENV": "production", "PANE_SYNC_ENDPOINT": "https://pane-sync-production.404174262.workers.dev" },
+      "routes": [{ "pattern": "own.bhwa233.com", "custom_domain": true }],
+    },
+  },
+}

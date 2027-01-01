@@ -1,302 +1,167 @@
 import axios from 'axios';
 import { unstable_cache } from 'next/cache';
+import { z } from 'zod';
 
-export interface IData {
-  title: string;
-  desc: string;
-  hot: number;
-  url: string;
-}
+import { getDirectTopics } from './direct';
+import { api60s } from './base';
 
-export interface IRootObject {
-  code: number;
-  message: string;
-  name: string;
-  title: string;
-  subtitle: string;
-  from: string;
-  total: number;
-  updateTime: string;
-  data: IData[];
-}
-
-// 知乎话题API相关接口
-export interface ZhihuTopicItem {
-  title: string;
-  detail: string;
-  cover: string;
-  hot_value_desc: string;
-  answer_cnt: number;
-  follower_cnt: number;
-  comment_cnt: number;
-  created_at: number;
-  created: string;
-  link: string;
-}
-
-export interface ZhihuTopicResponse {
-  code: number;
-  message: string;
-  data: ZhihuTopicItem[];
-}
-
-// 猫眼电影API相关接口
-export interface MaoyanMovieItem {
-  movie_id: number;
-  movie_name: string;
-  release_info: string;
-  box_office: string;
-  box_office_unit: string;
-  box_office_desc: string;
-  box_office_rate: string;
-  split_box_office: string;
-  split_box_office_unit: string;
-  split_box_office_desc: string;
-  split_box_office_rate: string;
-  show_count: number;
-  show_count_rate: string;
-  avg_show_view: string;
-  avg_seat_view: string;
-  sum_box_desc: string;
-  sum_split_box_desc: string;
-}
-
-export interface MaoyanMovieResponse {
-  code: number;
-  message: string;
-  data: {
-    title: string;
-    show_count_desc: string;
-    view_count_desc: string;
-    split_box_office: string;
-    split_box_office_unit: string;
-    box_office: string;
-    box_office_unit: string;
-    update_gap_second: number;
-    updated: string;
-    updated_at: number;
-    list: MaoyanMovieItem[];
-  };
-}
-
-// 每日新闻API相关接口
-export interface DailyNewsItem {
-  date: string;
-  news: string[];
-  image: string;
-  tip: string;
-  cover: string;
-  audio: {
-    music: string;
-    news: string;
-  };
-  link: string;
-  created: string;
-  created_at: number;
-  updated: string;
-  updated_at: number;
-  day_of_week: string;
-  lunar_date: string;
-  api_updated: string;
-  api_updated_at: number;
-}
-
-export interface DailyNewsResponse {
-  code: number;
-  message: string;
-  data: DailyNewsItem;
-}
-
-// AI资讯API相关接口
-export interface AiNewsItem {
-  title: string;
-  detail: string;
-  link: string;
-  source: string;
-  date: string;
-}
-
-export interface AiNewsResponse {
-  code: number;
-  message: string;
-  data: {
-    date: string;
-    news: AiNewsItem[];
-  };
-}
-
-// 通用获取API函数
-const fetchFrom60sApi = async (endpoint: string) => {
-  try {
-    const response = await axios.get(`https://60s.viki.moe/v2/${endpoint}`);
-    return response.data;
-  } catch (error) {
-    console.error(`获取${endpoint}数据失败:`, error);
-    return {
-      code: -1,
-      message: '获取数据失败',
-      data: [],
-    };
+export async function fetch60s<T>(path: string): Promise<T> {
+  const { data } = await axios.get(`${api60s}/${path}`, { timeout: 6000 });
+  if (data?.code !== 200 || data.data == null) {
+    throw new Error(`60s ${path}: ${data?.code ?? 'invalid response'}`);
   }
-};
+  return data.data;
+}
 
-// 适配知乎话题数据为通用格式
-const adaptZhihuTopicData = (zhihuData: ZhihuTopicResponse): IRootObject => {
-  const adaptedData: IData[] = zhihuData.data.map((item, index) => ({
-    title: item.title,
-    desc: item.detail,
-    hot: item.answer_cnt, // 使用回答数量作为热度值
-    url: item.link,
-  }));
+const topic = z.object({
+  title: z.string().trim().min(1),
+  url: z.httpUrl(),
+  hot: z.union([z.number(), z.string()]).nullish(),
+});
+export type IData = z.infer<typeof topic>;
+interface Feed {
+  data: IData[];
+  updateTime?: string | number;
+  archiveDate?: string;
+}
 
-  return {
-    code: zhihuData.code,
-    message: zhihuData.message,
-    name: 'zhihu',
-    title: '知乎话题',
-    subtitle: '知乎实时热门话题榜',
-    from: 'zhihu',
-    total: adaptedData.length,
-    updateTime: Date.now().toString(),
-    data: adaptedData,
-  };
-};
+function feed(items: unknown[], updateTime?: string | number): Feed {
+  const data = items.flatMap((item) => {
+    const result = topic.safeParse(item);
+    return result.success ? [result.data] : [];
+  });
+  if (!data.length) throw new Error('榜单为空或格式异常');
+  return { data, updateTime: updateTime ?? Date.now() };
+}
 
-// 适配每日新闻数据为通用格式
-const adaptDailyNewsData = (newsData: DailyNewsResponse): IRootObject => {
-  const adaptedData: IData[] = newsData.data.news.map((item, index) => ({
-    title: item,
-    desc: `第${index + 1}条新闻`,
-    hot: index + 1, // 序号作为热度值
-    url: newsData.data.link || '', // 如果有链接则使用
-  }));
+async function getBili() {
+  try {
+    const items = await fetch60s<{ title: string; link: string }[]>('bili');
+    return feed(items.map((item) => ({ title: item.title, url: item.link })));
+  } catch (error) {
+    console.warn(
+      '60s B站热搜不可用，改用官方接口',
+      error instanceof Error && error.message,
+    );
+  }
 
-  return {
-    code: newsData.code,
-    message: newsData.message,
-    name: 'daily-news',
-    title: '每日新闻',
-    subtitle: '每天60秒读懂世界',
-    from: 'daily-news',
-    total: adaptedData.length,
-    updateTime: newsData.data.updated_at.toString(),
-    data: adaptedData,
-  };
-};
-
-// 适配AI资讯数据为通用格式
-const adaptAiNewsData = (aiNewsData: AiNewsResponse): IRootObject => {
-  const adaptedData: IData[] = aiNewsData.data.news.map((item) => ({
-    title: item.title,
-    desc: item.detail,
-    hot: 0, // AI资讯可能没有热度
-    url: item.link,
-  }));
-
-  return {
-    code: aiNewsData.code,
-    message: aiNewsData.message,
-    name: 'ai-news',
-    title: 'AI资讯',
-    subtitle: 'AI资讯快报',
-    from: 'ai-news',
-    total: adaptedData.length,
-    updateTime: Date.now().toString(),
-    data: adaptedData,
-  };
-};
-
-export const getHotLists = unstable_cache(
-  (type: string) => {
-    return axios
-      .get(`https://hot-api-bhwa233.vercel.app/${type}`, {
-        params: {
-          cache: true,
-        },
-      })
-      .then((res) => {
-        return res.data;
-      })
-      .catch((res) => {
-        console.error(res.message);
-      });
-  },
-  ['hot'],
-  { revalidate: 60 * 60 },
-);
-
-// 获取知乎话题数据
-export const getZhihuTopics = unstable_cache(
-  async () => {
+  for (const endpoint of [
+    'https://api.bilibili.com/x/web-interface/wbi/search/square?limit=50',
+    'https://app.bilibili.com/x/v2/search/trending/ranking?limit=50',
+  ]) {
     try {
-      const response = await fetchFrom60sApi('zhihu');
-      return adaptZhihuTopicData(response);
+      const { data } = await axios.get(endpoint, { timeout: 3500 });
+      const items: { keyword: string; is_commercial?: string }[] =
+        data.data.trending?.list ?? data.data.list;
+      return feed(
+        items
+          .filter((item) => Number(item.is_commercial ?? 0) === 0)
+          .map((item) => biliTopic(item.keyword)),
+      );
     } catch (error) {
-      console.error('获取知乎话题数据失败:', error);
-      return {
-        code: -1,
-        message: '获取数据失败',
-        name: 'zhihu',
-        title: '知乎话题',
-        subtitle: '知乎实时热门话题榜',
-        from: 'zhihu',
-        total: 0,
-        updateTime: Date.now().toString(),
-        data: [],
-      };
+      console.warn(
+        'B站实时接口不可用',
+        error instanceof Error && error.message,
+      );
     }
-  },
-  ['zhihu-hot'],
-  { revalidate: 60 * 30 }, // 每30分钟更新一次
-);
+  }
 
+  // Use only yesterday's dated snapshot, never present it as a live update.
+  const archiveDate = new Date(Date.now() - 16 * 3600000)
+    .toISOString()
+    .slice(0, 10);
+  const { data: csv } = await axios.get<string>(
+    `https://raw.githubusercontent.com/data-x-api/hot-search-archive/main/data/bilibili/${archiveDate.slice(0, 7)}.csv`,
+    { timeout: 5000, responseType: 'text' },
+  );
+  const items = csv
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith(archiveDate + ','))
+    .slice(0, 50)
+    .map((line) => {
+      // Only the topic column may contain commas or escaped quotes.
+      const keyword = line
+        .split(',')
+        .slice(1, -6)
+        .join(',')
+        .replace(/^"(.*)"$/, '$1')
+        .replaceAll('""', '"');
+      return biliTopic(keyword);
+    });
+  return { data: feed(items).data, archiveDate };
+}
 
-// 获取每日新闻数据
-export const getDailyNews = unstable_cache(
-  async () => {
-    try {
-      const response = await fetchFrom60sApi('60s');
-      return adaptDailyNewsData(response);
-    } catch (error) {
-      console.error('获取每日新闻数据失败:', error);
-      return {
-        code: -1,
-        message: '获取数据失败',
-        name: 'daily-news',
-        title: '每日新闻',
-        subtitle: '每天60秒读懂世界',
-        from: 'daily-news',
-        total: 0,
-        updateTime: Date.now().toString(),
-        data: [],
-      };
+function biliTopic(title: string) {
+  return {
+    title,
+    url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(title)}`,
+  };
+}
+
+async function loadFeed(type: string): Promise<Feed> {
+  switch (type) {
+    case 'bilibili':
+      return getBili();
+    case 'douban-movie': {
+      const items = await fetch60s<
+        { title: string; url: string; rating: number }[]
+      >('douban/weekly/movie');
+      return feed(
+        items.map(({ title, url, rating }) => ({ title, url, hot: rating })),
+      );
     }
-  },
-  ['daily-news'],
-  { revalidate: 60 * 60 * 24 }, // 每天更新一次
-);
-
-// 获取AI资讯数据
-export const getAiNews = unstable_cache(
-  async () => {
-    try {
-      const response = await fetchFrom60sApi('ai-news');
-      return adaptAiNewsData(response);
-    } catch (error) {
-      console.error('获取AI资讯数据失败:', error);
-      return {
-        code: -1,
-        message: '获取数据失败',
-        name: 'ai-news',
-        title: 'AI资讯',
-        subtitle: 'AI资讯快报',
-        from: 'ai-news',
-        total: 0,
-        updateTime: Date.now().toString(),
-        data: [],
-      };
+    case 'weibo':
+    case 'zhihu': {
+      const items = await fetch60s<
+        {
+          title: string;
+          link: string;
+          hot_value?: number;
+          answer_cnt?: number;
+        }[]
+      >(type);
+      return feed(
+        items.map((item) => ({
+          title: item.title,
+          url: item.link,
+          hot: type === 'zhihu' ? item.answer_cnt : item.hot_value,
+        })),
+      );
     }
-  },
-  ['ai-news'],
-  { revalidate: 60 * 60 }, // 每小时更新一次
-);
+    case 'daily-news': {
+      const daily = await fetch60s<{
+        news: string[];
+        link: string;
+        updated_at: number;
+      }>('60s');
+      return feed(
+        daily.news.map((title) => ({ title, url: daily.link })),
+        daily.updated_at,
+      );
+    }
+    case 'ai-news': {
+      const daily = await fetch60s<{ news: { title: string; link: string }[] }>(
+        'ai-news',
+      );
+      return feed(
+        daily.news.map((item) => ({ title: item.title, url: item.link })),
+      );
+    }
+    default:
+      return feed(await getDirectTopics(type));
+  }
+}
+
+// Only cache successful responses. Failures propagate to the individual card.
+const cachedFeed = unstable_cache(loadFeed, ['dailyhot-v3'], {
+  revalidate: 1800,
+});
+const dailyFeed = unstable_cache(loadFeed, ['dailyhot-news-v2'], {
+  revalidate: 3600,
+});
+export function getHotLists(type: string) {
+  if (type === 'weibo') return loadFeed(type);
+  return type === 'daily-news' || type === 'ai-news'
+    ? dailyFeed(type)
+    : cachedFeed(type);
+}

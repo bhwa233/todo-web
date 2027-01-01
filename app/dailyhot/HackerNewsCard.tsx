@@ -1,6 +1,9 @@
+import { fetch60s } from '@/api/dailyhot';
+import { Parser } from 'htmlparser2';
 import Image from 'next/image';
 import React from 'react';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/zh-cn';
 import { Card } from '../../src/components/ui/card';
@@ -8,6 +11,7 @@ import { ScrollArea } from '../../src/components/ui/scroll-area';
 import Link from 'next/link';
 
 // 配置 dayjs
+dayjs.extend(utc);
 dayjs.extend(relativeTime);
 dayjs.locale('zh-cn');
 
@@ -16,11 +20,10 @@ interface HackerNewsItem {
     id: number;
     title: string;
     url?: string;
-    score: number;
-    by: string;
+    score?: number;
+    by?: string;
     time: number;
     descendants?: number; // 评论数
-    type: string;
 }
 
 interface HackerNewsCardProps {
@@ -46,56 +49,83 @@ const formatTime = (timestamp: number): string => {
     }
 };
 
-// 获取 Hacker News Top Stories
+// Each submission row is followed by a separate row with its metadata.
+function parseStories(html: string): HackerNewsItem[] {
+    const stories: HackerNewsItem[] = [];
+    let story: HackerNewsItem | undefined;
+    let inTitle = false;
+    let text = '';
+    let href = '';
+    let inScore = false;
+    const parser = new Parser({
+        onopentag(tag, attrs) {
+            if (tag === 'tr' && attrs.class?.split(' ').includes('athing')) {
+                story = { id: Number(attrs.id), title: '', time: NaN };
+            }
+            if (!story) return;
+            if (attrs.class === 'titleline') inTitle = true;
+            if (attrs.class === 'age') {
+                story.time = Date.parse(attrs.title.split(' ')[0] + 'Z') / 1000;
+            }
+            if (tag === 'a' || attrs.class === 'score') {
+                href = attrs.href;
+                inScore = attrs.class === 'score';
+                text = '';
+            }
+        },
+        ontext(value) {
+            text += value;
+        },
+        onclosetag(tag) {
+            if (!story) return;
+            if (tag === 'a' && inTitle) {
+                story.title = text.trim();
+                if (href !== `item?id=${story.id}`) story.url = new URL(href, 'https://news.ycombinator.com/').href;
+                inTitle = false;
+            } else if (tag === 'a' && href?.startsWith('user?id=')) {
+                story.by = text;
+            } else if (tag === 'span' && inScore) {
+                story.score = parseInt(text, 10);
+                inScore = false;
+            } else if (tag === 'a' && href === `item?id=${story.id}`) {
+                if (text === 'discuss') story.descendants = 0;
+                if (/^\d+\s+comments?$/.test(text)) story.descendants = parseInt(text, 10);
+            }
+            if (tag === 'tr' && Number.isFinite(story.time)) {
+                stories.push(story);
+                story = undefined;
+            }
+        },
+    });
+    parser.end(html);
+    return stories;
+}
+
 async function getHackerNewsStories(): Promise<HackerNewsItem[]> {
     try {
-        // 步骤1: 获取 top stories 的 ID 列表
-        const idsResponse = await fetch(
-            'https://hacker-news.firebaseio.com/v0/topstories.json',
-            {
-                next: { revalidate: 600 } // 10分钟缓存
-            }
-        );
-
-        if (!idsResponse.ok) {
-            throw new Error(`Failed to fetch story IDs: ${idsResponse.status}`);
+        const items = await fetch60s<{
+            id: number;
+            title: string;
+            link: string;
+            score: number;
+            author: string;
+            created_at: number;
+        }[]>('hacker-news/top?limit=30');
+        if (Array.isArray(items) && items.length) {
+            return items.map(({ id, title, link, score, author, created_at }) => ({
+                id, title, score, by: author, time: Math.floor(created_at / 1000),
+                url: URL.canParse(link) && /^https?:\/\//i.test(link) ? link : undefined,
+            }));
         }
-
-        const ids: number[] = await idsResponse.json();
-
-        // 只取前30条
-        const topIds = ids.slice(0, 30);
-
-        // 步骤2: 并行获取每个故事的详细信息
-        const storyPromises = topIds.map(async (id) => {
-            try {
-                const response = await fetch(
-                    `https://hacker-news.firebaseio.com/v0/item/${id}.json`,
-                    {
-                        next: { revalidate: 600 }
-                    }
-                );
-
-                if (!response.ok) {
-                    return null;
-                }
-
-                return await response.json();
-            } catch (error) {
-                console.error(`Failed to fetch story ${id}:`, error);
-                return null;
-            }
+    } catch (error) {
+        console.warn('60s Hacker News 不可用，改用官网', error instanceof Error && error.message);
+    }
+    try {
+        const response = await fetch('https://news.ycombinator.com/', {
+            next: { revalidate: 600 },
         });
-
-        const stories = await Promise.allSettled(storyPromises);
-
-        // 过滤掉失败的请求和空值
-        return stories
-            .filter((result): result is PromiseFulfilledResult<HackerNewsItem> =>
-                result.status === 'fulfilled' && result.value !== null
-            )
-            .map(result => result.value);
-
+        if (!response.ok) throw new Error(`Hacker News: ${response.status}`);
+        return parseStories(await response.text());
     } catch (error) {
         console.error('Failed to fetch Hacker News stories:', error);
         return [];
@@ -254,7 +284,7 @@ const HackerNewsCard = async ({ label, name }: HackerNewsCardProps) => {
             </ScrollArea>
             <div className="p-2 border-t border-zinc-800">
                 <p className="text-sm text-zinc-400 text-right">
-                    更新时间: {dayjs().format('M月D日 HH:mm')}
+                    抓取时间: {dayjs().utcOffset(8).format('M月D日 HH:mm')}
                 </p>
             </div>
         </Card>

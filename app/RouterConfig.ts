@@ -13,8 +13,7 @@ import {
   Music,
   MessageCircle,
   Clipboard,
-  CircleDollarSign,
-  Activity
+  CircleDollarSign
 } from 'lucide-react';
 
 export type Role = 'admin' | 'gallery' | 'none';
@@ -68,14 +67,9 @@ export const Apps: MenuItem[] = [
     icon: Newspaper
   },
   { name: '命令聊天', url: '/chat', icon: MessageCircle },
+  { name: 'Pane', url: '/pane', icon: StickyNote, requiredRoles: ['admin'] },
   {
     name: '资产管理', url: '/fund', icon: CircleDollarSign, requiredRoles: ['admin']
-  },
-  {
-    name: '状态监控',
-    url: '/admin/monitor',
-    icon: Activity,
-    requiredRoles: ['admin']
   }
 ];
 

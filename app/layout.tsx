@@ -7,7 +7,7 @@ import { CssBaseline } from '@mui/material';
 import { ThemeProvider as NextThemeProvider } from "@/components/theme-provider"
 import Header from './Header';
 import { SidebarProvider } from '../src/components/ui/sidebar';
-import { SpeedInsights } from '@vercel/speed-insights/next';
+import { PwaRegistration } from '../src/components/pwa-registration';
 import { Toaster } from '../src/components/ui/toaster';
 
 
@@ -19,6 +19,10 @@ export default function RootLayout({
 }) {
   return (
     <html suppressHydrationWarning>
+      <head>
+        {/* eslint-disable-next-line @next/next/no-css-tags -- The same public stylesheet is used by the CSP-isolated Pane document. */}
+        <link rel="stylesheet" href="/own-theme.css" />
+      </head>
       <body>
         <SidebarProvider>
           <AppRouterCacheProvider options={{ enableCssLayer: true }}>
@@ -28,11 +32,11 @@ export default function RootLayout({
                 defaultTheme="dark"
               >
                 <CssBaseline enableColorScheme />
-                <main className='min-h-screen h-full w-screen'>
+                <main className='min-h-screen h-full w-full min-w-0'>
                   <Header />
                   {children}
                   <Toaster />
-                  <SpeedInsights />
+                  <PwaRegistration />
                 </main>
               </NextThemeProvider>
             </ThemeProvider>

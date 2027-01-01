@@ -4,6 +4,10 @@ export const news = [
     name: 'maoyan-movie',
   },
   {
+    label: '北美周末票房',
+    name: 'boxoffice-weekend',
+  },
+  {
     label: 'Hacker News',
     name: 'hackernews',
   },
@@ -12,32 +16,37 @@ export const news = [
     name: 'weibo',
   },
   {
-    label: '虎扑',
+    label: '虎扑步行街热榜',
     name: 'hupu',
+    source: 'https://www.hupu.com/',
   },
   {
     label: 'NGA',
     name: 'ngabbs',
+    source: 'https://bbs.nga.cn',
   },
   {
     label: '少数派',
     name: 'sspai',
+    source: 'https://sspai.com',
   },
   {
-    label: '哔哩哔哩',
+    label: '哔哩哔哩热搜',
     name: 'bilibili',
   },
   {
     label: 'V2EX',
     name: 'v2ex',
+    source: 'https://www.v2ex.com/?tab=hot',
   },
 
   {
     label: '知乎日报',
     name: 'zhihu-daily',
+    source: 'https://daily.zhihu.com',
   },
   {
-    label: '豆瓣电影',
+    label: '豆瓣电影周榜',
     name: 'douban-movie',
   },
 
@@ -48,22 +57,27 @@ export const news = [
   {
     label: '36氪',
     name: '36kr',
+    source: 'https://36kr.com',
   },
   {
     label: '稀土掘金',
     name: 'juejin',
+    source: 'https://juejin.cn/hot/articles',
   },
   {
     label: '网易新闻',
     name: 'netease-news',
+    source: 'https://m.163.com/hot',
   },
   {
-    label: '微信读书',
+    label: '微信读书飙升榜',
     name: 'weread',
+    source: 'https://weread.qq.com/web/category/rising',
   },
   {
     label: 'HelloGitHub',
     name: 'hellogithub',
+    source: 'https://hellogithub.com',
   },
   // 新增API源
   {
@@ -78,4 +92,5 @@ export const news = [
     label: 'AI资讯',
     name: 'ai-news',
   },
+  { label: '今日金价', name: 'gold-price' },
 ];
